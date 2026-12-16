@@ -50,12 +50,12 @@ function getTags(repo) {
   return out.split('\n').filter(Boolean).map((l) => l.split('\t')[1].replace('refs/tags/', ''));
 }
 
-async function post(embed) {
+async function post(embed, content = '') {
   for (let attempt = 1; ; attempt++) {
     const res = await fetch(WEBHOOK, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ embeds: [embed], allowed_mentions: { parse: [] } }),
+      body: JSON.stringify({ content, embeds: [embed], allowed_mentions: { parse: [] } }),
     });
     if (res.ok) return;
     if (res.status !== 429 || attempt === 5) throw new Error(`Discord respondeu ${res.status}`);
@@ -63,6 +63,10 @@ async function post(embed) {
     await new Promise((r) => setTimeout(r, wait * 1000));
   }
 }
+
+// Linha acima do card. Espelhos do GTAHub se chamam "dono--repo": mostra só o repo.
+const headline = (repo, version, label = 'UPDATE') =>
+  cut(`🚀 **${label}** | **${repo.name.split('/')[1].split('--').at(-1)}** ${version}`, 2000);
 
 const releaseEmbed = (repo, r) => ({
   author: { name: cut(repo.key === repo.name.toLowerCase() ? repo.name : `${repo.name} (${repo.host})`, 256), url: repo.url },
@@ -86,13 +90,13 @@ const tagsEmbed = (repo, tags, label = 'Nova tag') => ({
 async function sendLatest(repo, all, tags) {
   if (tags) {
     const last = [...tags].sort((a, b) => a.localeCompare(b, 'en', { numeric: true })).at(-1);
-    if (last) await post(tagsEmbed(repo, [last], 'Última tag'));
+    if (last) await post(tagsEmbed(repo, [last], 'Última tag'), headline(repo, last, 'ÚLTIMA VERSÃO'));
     console.log(`${repo.key}: ${last ? `última tag enviada (${last})` : 'não tem releases nem tags'}`);
     return;
   }
   const byDate = [...all].sort((a, b) => new Date(b.published_at) - new Date(a.published_at));
   const last = byDate.find((r) => PRERELEASES || !r.prerelease) || byDate[0]; // só tem pré-release? manda ela
-  await post(releaseEmbed(repo, last));
+  await post(releaseEmbed(repo, last), headline(repo, last.tag_name, 'ÚLTIMA VERSÃO'));
   console.log(`${repo.key}: última release enviada (${last.tag_name})`);
 }
 
@@ -113,7 +117,7 @@ async function checkRepo(repo, state) {
   const entry = state[key];
   if (tags) {
     const fresh = entry.tags ? tags.filter((t) => !entry.tags.includes(t)) : [];
-    if (fresh.length) await post(tagsEmbed(repo, fresh));
+    if (fresh.length) await post(tagsEmbed(repo, fresh), headline(repo, fresh.length === 1 ? fresh[0] : `${fresh.length} tags novas`));
     entry.tags = tags;
     save(state);
     console.log(`${repo.key}: ${fresh.length} tag(s) nova(s)`);
@@ -126,7 +130,7 @@ async function checkRepo(repo, state) {
     .filter((r) => new Date(r.published_at) > new Date(entry.since) && !entry.seen.includes(r.id))
     .sort((a, b) => new Date(a.published_at) - new Date(b.published_at));
   for (const r of fresh) {
-    await post(releaseEmbed(repo, r));
+    await post(releaseEmbed(repo, r), headline(repo, r.tag_name));
     entry.seen.push(r.id);
     save(state); // salva a cada post para não repetir se algo falhar depois
   }
