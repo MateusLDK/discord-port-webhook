@@ -6,3 +6,12 @@
 # https://github.com/nodejs/node
 https://github.com/VGLALALA/vodka-rdna
 https://github.com/skuza-oss/vodka
+
+# LARP Base
+https://git.gtahub.st/github/git.larpcity.xyz--larpcity--larp
+
+# LARP AMD
+https://git.gtahub.st/github/iceboerg00--larp-amd
+
+# Victory-bogdy
+https://git.gtahub.st/github/ByBogdy--victory-bogdy

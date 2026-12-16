@@ -11,25 +11,39 @@ const NOTES_MAX = 1000;
 
 const cut = (s, max) => (s.length > max ? `${s.slice(0, max - 1)}…` : s);
 
+// "dono/repo" é GitHub; link de outro site é tratado como Forgejo/Gitea (Codeberg, GTAHub...).
 function parseRepo(line) {
-  const name = line
-    .replace(/^(https?:\/\/)?(www\.)?github\.com\//i, '')
-    .split(/[?#]/)[0].split('/').slice(0, 2).join('/')
-    .replace(/\.git$/, '');
-  if (!/^[A-Za-z0-9][A-Za-z0-9-]*\/[\w.-]+$/.test(name)) throw new Error(`linha inválida em repos.txt: "${line}"`);
-  return name;
+  const short = /^[A-Za-z0-9][A-Za-z0-9-]*\/[\w.-]+$/.test(line);
+  const invalid = new Error(`linha inválida em repos.txt: "${line}"`);
+  let url;
+  try {
+    url = new URL(short ? `https://github.com/${line}` : line.replace(/^(https?:\/\/)?/i, 'https://'));
+  } catch {
+    throw invalid;
+  }
+  const host = url.host.replace(/^www\./, '');
+  const name = url.pathname.split('/').filter(Boolean).slice(0, 2).join('/').replace(/\.git$/, '');
+  if (!host.includes('.') || !/^[\w.-]+\/[\w.-]+$/.test(name)) throw invalid;
+  const github = host === 'github.com';
+  return { name, github, host, url: `https://${host}/${name}`, key: (github ? name : `${host}/${name}`).toLowerCase() };
 }
 
 async function getReleases(repo) {
-  const headers = { Accept: 'application/vnd.github+json', 'User-Agent': 'release-watcher' };
-  if (TOKEN) headers.Authorization = `Bearer ${TOKEN}`;
-  const res = await fetch(`${API}/repos/${repo}/releases?per_page=30`, { headers });
-  if (!res.ok) throw new Error(`GitHub respondeu ${res.status}${res.status === 404 ? ' (repo não existe ou é privado)' : ''}`);
+  const headers = { Accept: 'application/json', 'User-Agent': 'release-watcher' };
+  if (repo.github && TOKEN) headers.Authorization = `Bearer ${TOKEN}`; // o token só vai para o GitHub
+  const res = await fetch(
+    repo.github
+      ? `${API}/repos/${repo.name}/releases?per_page=30`
+      : `https://${repo.host}/api/v1/repos/${repo.name}/releases?limit=30`,
+    { headers, signal: AbortSignal.timeout(30_000) },
+  );
+  if (!res.ok) throw new Error(`${repo.host} respondeu ${res.status}${res.status === 404 ? ' (repo não existe, é privado ou o site não é Forgejo/Gitea)' : ''}`);
+  if (!res.headers.get('content-type')?.includes('json')) throw new Error(`${repo.host} não parece ser Forgejo/Gitea`);
   return (await res.json()).filter((r) => !r.draft);
 }
 
 function getTags(repo) {
-  const out = execFileSync('git', ['ls-remote', '--tags', '--refs', `https://github.com/${repo}.git`], {
+  const out = execFileSync('git', ['ls-remote', '--tags', '--refs', `${repo.url}.git`], {
     encoding: 'utf8', timeout: 60_000, maxBuffer: 64 * 1024 * 1024,
     env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
   });
@@ -51,7 +65,7 @@ async function post(embed) {
 }
 
 const releaseEmbed = (repo, r) => ({
-  author: { name: repo, url: `https://github.com/${repo}` },
+  author: { name: cut(repo.key === repo.name.toLowerCase() ? repo.name : `${repo.name} (${repo.host})`, 256), url: repo.url },
   title: cut(`${r.prerelease ? '[pré-release] ' : ''}${r.name || r.tag_name}`, 256),
   url: r.html_url,
   description: cut(r.body?.trim() || 'Sem notas de versão.', NOTES_MAX),
@@ -61,9 +75,9 @@ const releaseEmbed = (repo, r) => ({
 });
 
 const tagsEmbed = (repo, tags, label = 'Nova tag') => ({
-  author: { name: repo, url: `https://github.com/${repo}` },
+  author: { name: cut(repo.key === repo.name.toLowerCase() ? repo.name : `${repo.name} (${repo.host})`, 256), url: repo.url },
   title: tags.length === 1 ? cut(`${label}: ${tags[0]}`, 256) : `${tags.length} tags novas`,
-  url: `https://github.com/${repo}/tags`,
+  url: `${repo.url}/tags`,
   description: cut(tags.join('\n'), NOTES_MAX),
   color: 0x1f6feb,
 });
@@ -73,17 +87,17 @@ async function sendLatest(repo, all, tags) {
   if (tags) {
     const last = [...tags].sort((a, b) => a.localeCompare(b, 'en', { numeric: true })).at(-1);
     if (last) await post(tagsEmbed(repo, [last], 'Última tag'));
-    console.log(`${repo}: ${last ? `última tag enviada (${last})` : 'não tem releases nem tags'}`);
+    console.log(`${repo.key}: ${last ? `última tag enviada (${last})` : 'não tem releases nem tags'}`);
     return;
   }
   const byDate = [...all].sort((a, b) => new Date(b.published_at) - new Date(a.published_at));
   const last = byDate.find((r) => PRERELEASES || !r.prerelease) || byDate[0]; // só tem pré-release? manda ela
   await post(releaseEmbed(repo, last));
-  console.log(`${repo}: última release enviada (${last.tag_name})`);
+  console.log(`${repo.key}: última release enviada (${last.tag_name})`);
 }
 
 async function checkRepo(repo, state) {
-  const key = repo.toLowerCase();
+  const { key } = repo;
   const all = await getReleases(repo);
   const tags = all.length ? null : getTags(repo); // só usa tags se o repo não publica releases
 
@@ -91,7 +105,7 @@ async function checkRepo(repo, state) {
   if (!state[key]) {
     state[key] = { since: new Date().toISOString(), seen: [], ...(tags && { tags }) };
     save(state);
-    console.log(`${repo}: começou a ser acompanhado`);
+    console.log(`${repo.key}: começou a ser acompanhado`);
     if (SEND_LATEST) await sendLatest(repo, all, tags);
     return;
   }
@@ -102,7 +116,7 @@ async function checkRepo(repo, state) {
     if (fresh.length) await post(tagsEmbed(repo, fresh));
     entry.tags = tags;
     save(state);
-    console.log(`${repo}: ${fresh.length} tag(s) nova(s)`);
+    console.log(`${repo.key}: ${fresh.length} tag(s) nova(s)`);
     if (SEND_LATEST && !fresh.length) await sendLatest(repo, all, tags);
     return;
   }
@@ -116,7 +130,7 @@ async function checkRepo(repo, state) {
     entry.seen.push(r.id);
     save(state); // salva a cada post para não repetir se algo falhar depois
   }
-  console.log(`${repo}: ${fresh.length} release(s) nova(s)`);
+  console.log(`${repo.key}: ${fresh.length} release(s) nova(s)`);
   if (SEND_LATEST && !fresh.length) await sendLatest(repo, all, tags);
 }
 
@@ -141,8 +155,8 @@ const listed = new Set();
 for (const line of lines) {
   try {
     const repo = parseRepo(line);
-    if (listed.has(repo.toLowerCase())) continue;
-    listed.add(repo.toLowerCase());
+    if (listed.has(repo.key)) continue;
+    listed.add(repo.key);
     await checkRepo(repo, state);
   } catch (err) {
     failed = true;
