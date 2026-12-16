@@ -15,3 +15,5 @@ https://git.gtahub.st/github/iceboerg00--larp-amd
 
 # Victory-bogdy
 https://git.gtahub.st/github/ByBogdy--victory-bogdy
+
+https://git.gtahub.st/larp-more-better/larp-more-better
