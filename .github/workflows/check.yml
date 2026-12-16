@@ -11,7 +11,11 @@ on:
       teste:
         description: Enviar uma mensagem de teste no Discord
         type: boolean
-        default: true
+        default: false
+      ultima:
+        description: Enviar a última release de cada repo
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -34,6 +38,7 @@ jobs:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
           GITHUB_TOKEN: ${{ github.token }}
           SEND_TEST: ${{ inputs.teste }}
+          SEND_LATEST: ${{ inputs.ultima }}
           INCLUDE_PRERELEASES: 'false' # troque para 'true' se quiser pré-releases
 
       - name: Salvar estado

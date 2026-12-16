@@ -6,6 +6,7 @@ const API = process.env.GITHUB_API_URL || 'https://api.github.com';
 const TOKEN = process.env.GITHUB_TOKEN;
 const WEBHOOK = process.env.DISCORD_WEBHOOK_URL;
 const PRERELEASES = process.env.INCLUDE_PRERELEASES === 'true';
+const SEND_LATEST = process.env.SEND_LATEST === 'true';
 const NOTES_MAX = 1000;
 
 const cut = (s, max) => (s.length > max ? `${s.slice(0, max - 1)}…` : s);
@@ -59,13 +60,27 @@ const releaseEmbed = (repo, r) => ({
   timestamp: r.published_at,
 });
 
-const tagsEmbed = (repo, tags) => ({
+const tagsEmbed = (repo, tags, label = 'Nova tag') => ({
   author: { name: repo, url: `https://github.com/${repo}` },
-  title: tags.length === 1 ? cut(`Nova tag: ${tags[0]}`, 256) : `${tags.length} tags novas`,
+  title: tags.length === 1 ? cut(`${label}: ${tags[0]}`, 256) : `${tags.length} tags novas`,
   url: `https://github.com/${repo}/tags`,
   description: cut(tags.join('\n'), NOTES_MAX),
   color: 0x1f6feb,
 });
+
+// Envio manual: posta a última release (ou tag) mesmo que seja antiga.
+async function sendLatest(repo, all, tags) {
+  if (tags) {
+    const last = [...tags].sort((a, b) => a.localeCompare(b, 'en', { numeric: true })).at(-1);
+    if (last) await post(tagsEmbed(repo, [last], 'Última tag'));
+    console.log(`${repo}: ${last ? `última tag enviada (${last})` : 'não tem releases nem tags'}`);
+    return;
+  }
+  const byDate = [...all].sort((a, b) => new Date(b.published_at) - new Date(a.published_at));
+  const last = byDate.find((r) => PRERELEASES || !r.prerelease) || byDate[0]; // só tem pré-release? manda ela
+  await post(releaseEmbed(repo, last));
+  console.log(`${repo}: última release enviada (${last.tag_name})`);
+}
 
 async function checkRepo(repo, state) {
   const key = repo.toLowerCase();
@@ -77,6 +92,7 @@ async function checkRepo(repo, state) {
     state[key] = { since: new Date().toISOString(), seen: [], ...(tags && { tags }) };
     save(state);
     console.log(`${repo}: começou a ser acompanhado`);
+    if (SEND_LATEST) await sendLatest(repo, all, tags);
     return;
   }
 
@@ -87,6 +103,7 @@ async function checkRepo(repo, state) {
     entry.tags = tags;
     save(state);
     console.log(`${repo}: ${fresh.length} tag(s) nova(s)`);
+    if (SEND_LATEST && !fresh.length) await sendLatest(repo, all, tags);
     return;
   }
 
@@ -100,6 +117,7 @@ async function checkRepo(repo, state) {
     save(state); // salva a cada post para não repetir se algo falhar depois
   }
   console.log(`${repo}: ${fresh.length} release(s) nova(s)`);
+  if (SEND_LATEST && !fresh.length) await sendLatest(repo, all, tags);
 }
 
 const save = (state) => writeFileSync('state.json', `${JSON.stringify(state, null, 2)}\n`);
