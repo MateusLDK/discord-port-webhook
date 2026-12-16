@@ -1,0 +1,48 @@
+name: Checar releases
+
+on:
+  schedule:
+    - cron: '7,37 * * * *' # a cada 30 minutos
+  push:
+    branches: [main]
+    paths: [repos.txt]
+  workflow_dispatch:
+    inputs:
+      teste:
+        description: Enviar uma mensagem de teste no Discord
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: checar-releases
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+
+      - name: Checar e postar
+        run: node check.mjs
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          GITHUB_TOKEN: ${{ github.token }}
+          SEND_TEST: ${{ inputs.teste }}
+          INCLUDE_PRERELEASES: 'false' # troque para 'true' se quiser pré-releases
+
+      - name: Salvar estado
+        if: always()
+        run: |
+          git add state.json
+          git diff --cached --quiet && exit 0
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'atualiza estado'
+          git pull --rebase
+          git push

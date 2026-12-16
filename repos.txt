@@ -1,0 +1,6 @@
+# Um repo por linha. Aceita "dono/repo" ou o link do GitHub.
+# Linhas que começam com # são ignoradas.
+#
+# Exemplos (tire o # da frente para ativar):
+# cli/cli
+# https://github.com/nodejs/node
