@@ -4,7 +4,7 @@
 # Exemplos (tire o # da frente para ativar):
 # cli/cli
 # https://github.com/nodejs/node
-https://github.com/VGLALALA/vodka-rdna
+#DMCA https://github.com/VGLALALA/vodka-rdna
 #DMCA https://github.com/skuza-oss/vodka
 https://git.gtahub.st/skuza/vodka
 
