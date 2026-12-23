@@ -5,6 +5,7 @@
 # cli/cli
 # https://github.com/nodejs/node
 #DMCA https://github.com/VGLALALA/vodka-rdna
+https://git.gtahub.st/VGLALALA/vodka-rdna/releases
 #DMCA https://github.com/skuza-oss/vodka
 https://git.vodka.build/skuza/vodka/releases
 
