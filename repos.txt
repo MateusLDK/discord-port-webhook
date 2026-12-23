@@ -6,7 +6,7 @@
 # https://github.com/nodejs/node
 #DMCA https://github.com/VGLALALA/vodka-rdna
 #DMCA https://github.com/skuza-oss/vodka
-https://git.gtahub.st/skuza/vodka
+https://git.vodka.build/skuza/vodka/releases
 
 # LARP Base
 https://git.gtahub.st/github/git.larpcity.xyz--larpcity--larp
